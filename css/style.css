@@ -140,6 +140,16 @@ body.state-reveal #bottom-controls {
   white-space: nowrap;
 }
 
+#portrait-stage.fever-on {
+  box-shadow: 0 26px 70px rgba(0, 0, 0, 0.78), 0 0 0 2px rgba(255, 226, 114, 0.85), inset 0 0 36px rgba(255, 214, 96, 0.24);
+}
+
+.shelf-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
 .shelf-chip {
   display: inline-flex;
   align-items: center;
@@ -153,6 +163,27 @@ body.state-reveal #bottom-controls {
   border: 1px solid rgba(132, 236, 178, 0.48);
   color: #e6fff0;
   white-space: nowrap;
+}
+
+.fever-chip {
+  display: inline-flex;
+  align-items: center;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  padding: 2.5px 8px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #d82234, #e59e24);
+  border: 1px solid #fff2a6;
+  color: #fff8de;
+  white-space: nowrap;
+  box-shadow: 0 0 12px rgba(255, 216, 98, 0.55);
+  animation: feverBlink 0.7s ease-in-out infinite;
+}
+
+@keyframes feverBlink {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(1.06); }
 }
 
 .timer-pill {
