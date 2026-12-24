@@ -178,16 +178,18 @@ export class ToyFactory {
     const eyeGeo = new THREE.SphereGeometry(er, 14, 12);
     const glintGeo = new THREE.SphereGeometry(er * 0.36, 8, 8);
     const blushGeo = new THREE.SphereGeometry(er * 1.15, 12, 10);
+    const eyeGroup = new THREE.Group();
+    eyeGroup.position.set(0, eyeY, eyeZ);
 
     [-1, 1].forEach((s) => {
       const eye = new THREE.Mesh(eyeGeo, this.mats.eyeBlack);
-      eye.position.set(s * eyeSpread, eyeY, eyeZ);
+      eye.position.set(s * eyeSpread, 0, 0);
       eye.scale.set(1, 1.08, 0.72);
-      parent.add(eye);
+      eyeGroup.add(eye);
 
       const glint = new THREE.Mesh(glintGeo, this.mats.eyeGlint);
-      glint.position.set(s * eyeSpread + er * 0.28, eyeY + er * 0.32, eyeZ + er * 0.62);
-      parent.add(glint);
+      glint.position.set(s * eyeSpread + er * 0.28, er * 0.32, er * 0.62);
+      eyeGroup.add(glint);
 
       if (addBlush) {
         const bl = new THREE.Mesh(blushGeo, this.mats.blush);
@@ -196,6 +198,8 @@ export class ToyFactory {
         parent.add(bl);
       }
     });
+    parent.add(eyeGroup);
+    parent.userData.eyeGroup = eyeGroup;
   }
 
   _createBow(mat, s = 1) {
@@ -293,6 +297,9 @@ export class ToyFactory {
       root.add(hole);
     });
 
+    // Cute kawaii eyes on upper golden dome so ALL 8 collectible figurines share adorable Pop-Mart charm!
+    this._addKawaiiEyes(root, r, r * 0.28, r * 0.28, r * 0.78, 0.96, true);
+
     // Brass hanging ring & festive red bow crown
     const loop = new THREE.Mesh(new THREE.TorusGeometry(r * 0.22, r * 0.065, 8, 16), this.mats.brass);
     loop.position.y = r * 0.92;
@@ -356,40 +363,62 @@ export class ToyFactory {
     this._addKawaiiEyes(root, r, r * 0.08, r * 0.26, r * 0.86, 0.92, true);
   }
 
-  // TIER 3: Velvet Tartan Mystery Gift Box (with Peeking Eyes!)
+  // TIER 3: Velvet Tartan Mystery Gift Box (Rounded Beveled Cushion + Peeking Eyes!)
   _buildGift(root, r) {
-    // Cushion-plump rounded gift body (fits snugly inside sphere radius r!)
-    const s = r * 1.44;
-    const base = new THREE.Mesh(new THREE.BoxGeometry(s, s * 0.86, s * 0.90), this.mats.giftTartan);
+    // Plush rounded cushion-gift body (smooth extruded rounded-rect bevel instead of sharp 90° edges!)
+    const s = r * 1.42;
+    const hw = s * 0.48;
+    const hh = s * 0.42;
+    const rad = s * 0.12;
+    const shape = new THREE.Shape();
+    shape.moveTo(-hw + rad, -hh);
+    shape.lineTo(hw - rad, -hh);
+    shape.quadraticCurveTo(hw, -hh, hw, -hh + rad);
+    shape.lineTo(hw, hh - rad);
+    shape.quadraticCurveTo(hw, hh, hw - rad, hh);
+    shape.lineTo(-hw + rad, hh);
+    shape.quadraticCurveTo(-hw, hh, -hw, hh - rad);
+    shape.lineTo(-hw, -hh + rad);
+    shape.quadraticCurveTo(-hw, -hh, -hw + rad, -hh);
+
+    const bodyGeo = new THREE.ExtrudeGeometry(shape, {
+      depth: s * 0.72,
+      bevelEnabled: true,
+      bevelThickness: s * 0.08,
+      bevelSize: s * 0.06,
+      bevelSegments: 3,
+    });
+    bodyGeo.center();
+    const base = new THREE.Mesh(bodyGeo, this.mats.giftTartan);
     base.position.y = -r * 0.08;
     root.add(base);
 
     // Beveled overhang lid slightly lifted so cute eyes peek out!
-    const lid = new THREE.Mesh(new THREE.BoxGeometry(s * 1.06, s * 0.24, s * 0.96), this.mats.giftTartan);
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(s * 1.08, s * 0.23, s * 0.94), this.mats.giftTartan);
     lid.position.set(0, r * 0.54, 0);
-    lid.rotation.z = -0.05;
+    lid.rotation.z = -0.06;
     root.add(lid);
 
-    // Satin crimson cross-ribbons on body + lid
-    const ribV = new THREE.Mesh(new THREE.BoxGeometry(s * 0.22, s * 0.90, s * 0.94), this.mats.crimsonVinyl);
+    // Satin crimson cross-ribbons with subtle golden edge piping
+    const ribV = new THREE.Mesh(new THREE.BoxGeometry(s * 0.22, s * 0.92, s * 0.94), this.mats.crimsonVinyl);
     ribV.position.y = -r * 0.08;
     root.add(ribV);
 
-    const ribH = new THREE.Mesh(new THREE.BoxGeometry(s * 1.04, s * 0.20, s * 0.94), this.mats.crimsonVinyl);
+    const ribH = new THREE.Mesh(new THREE.BoxGeometry(s * 1.06, s * 0.20, s * 0.94), this.mats.crimsonVinyl);
     ribH.position.y = -r * 0.06;
     root.add(ribH);
 
     // Voluminous Champagne-Gold Satin Bow on top!
-    const bow1 = this._createBow(this.mats.brass, r * 1.75);
+    const bow1 = this._createBow(this.mats.brass, r * 1.80);
     bow1.position.set(0, r * 0.78, 0);
     root.add(bow1);
-    const bow2 = this._createBow(this.mats.brass, r * 1.35);
+    const bow2 = this._createBow(this.mats.brass, r * 1.38);
     bow2.position.set(0, r * 0.78, 0);
     bow2.rotation.y = Math.PI / 2;
     root.add(bow2);
 
     // Adorable peeking glossy eyes right below the lid!
-    this._addKawaiiEyes(root, r, r * 0.25, r * 0.26, s * 0.47, 0.92, true);
+    this._addKawaiiEyes(root, r, r * 0.25, r * 0.26, s * 0.48, 0.94, true);
   }
 
   // TIER 4: Chubby Cozy Scarf Penguin
@@ -650,5 +679,37 @@ export class ToyFactory {
     crownStar.position.set(0, r * 0.92, r * 0.62);
     root.add(crownStar);
     root.userData.crownStar = crownStar;
+  }
+
+  // Sculpted 3D Miniature Crimson-Gold Flying Sleigh for the Grand SANTA KING Victory Orbit!
+  createMiniSleigh() {
+    const g = new THREE.Group();
+    // Curved crimson sleigh hull
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.26, 0.36), this.mats.crimsonVinyl);
+    hull.position.y = 0.16;
+    g.add(hull);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.32, 0.38), this.mats.crimsonVinyl);
+    back.position.set(-0.28, 0.30, 0);
+    back.rotation.z = 0.24;
+    g.add(back);
+    // Gleaming curved golden runners
+    [-0.18, 0.18].forEach((rz) => {
+      const runner = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.04, 0.04), this.mats.brass);
+      runner.position.set(0.04, 0.02, rz);
+      g.add(runner);
+      const curl = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.022, 6, 12, Math.PI), this.mats.brass);
+      curl.position.set(0.42, 0.10, rz);
+      curl.rotation.z = -Math.PI / 2;
+      g.add(curl);
+    });
+    // Tiny gift sack piled in sleigh
+    const sack = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), this.mats.emeraldVinyl);
+    sack.position.set(-0.08, 0.34, 0);
+    g.add(sack);
+    const goldGift = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.16), this.mats.wildStar);
+    goldGift.position.set(0.12, 0.32, 0.04);
+    goldGift.rotation.y = 0.4;
+    g.add(goldGift);
+    return g;
   }
 }
