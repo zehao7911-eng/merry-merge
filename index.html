@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#1b1115" />
+  <title>MERRY MERGE — 3D Christmas Snowglobe Toy Drop</title>
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body class="state-playing">
+  <div id="portrait-stage">
+    <canvas id="game-canvas" aria-label="Merry Merge 3D Christmas Snowglobe"></canvas>
+    <canvas id="fx-canvas" aria-hidden="true"></canvas>
+
+    <!-- Boutique Luxury Top HUD (Compact for 360px+) -->
+    <header id="hud-top">
+      <div id="hud-left">
+        <div class="next-pill" id="next-pill">
+          <span class="next-k">NEXT</span>
+          <span id="next-dot" class="next-dot"></span>
+          <span id="next-name" class="next-v">Peppermint</span>
+        </div>
+        <div class="shelf-chip" id="hud-shelf">🎁 4/8 SHELF TOYS</div>
+      </div>
+
+      <div id="hud-timer" class="timer-pill">
+        <span id="timer-val">60s</span>
+        <div class="timer-track"><div id="timer-bar"></div></div>
+      </div>
+
+      <button id="btn-sound" class="icon-btn" type="button" aria-label="Toggle Sound" title="Toggle Sound">
+        <svg id="icon-sound-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+        </svg>
+        <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <line x1="23" y1="9" x2="17" y2="15"></line>
+          <line x1="17" y1="9" x2="23" y2="15"></line>
+        </svg>
+      </button>
+    </header>
+
+    <!-- Milestone / New Toy Discovery Banner -->
+    <div id="banner-layer" aria-live="polite"></div>
+
+    <!-- Instant Open-and-Play Non-Blocking Gesture Hint (Fades cleanly on first drop!) -->
+    <div id="drop-hint">
+      <div class="hint-title">MERRY MERGE</div>
+      <div class="hint-gesture">
+        <span class="gesture-track"><span class="gesture-dot"></span></span>
+        <span class="hint-text">Slide &amp; release to drop · Evolve SANTA KING!</span>
+      </div>
+    </div>
+
+    <!-- Bottom Interactive Brass Snowglobe SHAKE Button -->
+    <div id="bottom-controls">
+      <button id="btn-shake" class="shake-btn" type="button" disabled>
+        <span class="shake-fill" id="shake-fill"></span>
+        <span class="shake-content">
+          <span class="shake-icon">❄️</span>
+          <span id="shake-label">SHAKE SNOWGLOBE (55%)</span>
+        </span>
+      </button>
+    </div>
+
+    <!-- Luxury Christmas Snowglobe Ending Showcase Card -->
+    <section id="reveal-panel" class="hidden">
+      <div class="reveal-card">
+        <div class="reveal-header">
+          <div>
+            <div id="reveal-kicker" class="reveal-kicker">CHRISTMAS EVE COLLECTION</div>
+            <h2 id="reveal-headline" class="reveal-headline">SANTA KING BORN!</h2>
+          </div>
+          <div id="reveal-badge" class="rank-badge">KING</div>
+        </div>
+        <p id="reveal-quip" class="reveal-quip">Your crystal snowglobe erupted with Christmas Eve magic!</p>
+        <div class="reveal-stats">
+          <div class="stat-box"><span class="stat-k">SHELF TOYS</span><span id="stat-toys" class="stat-v">4/8</span></div>
+          <div class="stat-box"><span class="stat-k">BEST CHAIN</span><span id="stat-chain" class="stat-v">1x</span></div>
+          <div class="stat-box"><span class="stat-k">TOP TOY</span><span id="stat-top" class="stat-v">Gift</span></div>
+        </div>
+        <button id="btn-replay" type="button" class="cta-btn">PLAY AGAIN</button>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="./js/game.js"></script>
+</body>
+</html>
