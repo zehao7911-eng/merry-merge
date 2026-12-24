@@ -101,7 +101,10 @@ export class SnowglobeWorld {
     // Physics & Gameplay State
     this.toys = []; // { id, tier, x, y, vx, vy, r, rotZ, angVel, squash, age, mesh, merging }
     this.particles = [];
+    this.confetti3D = []; // Real tumbling 3D gold stars & crimson ribbon curls!
     this.magicArcs = []; // Golden celebration arcs flying from merged toys onto Trophy Shelf plinths!
+    this.hearthEmbers = []; // Rising glowing fireplace embers behind the snowglobe!
+    this.candleFlames = [];
     this.discovered = new Set();
     this.trophyMeshes = new Array(TOY_TIERS.length).fill(null);
     this.plinthRings = [];
@@ -112,18 +115,21 @@ export class SnowglobeWorld {
     this.dropCount = 0;
     this.dropCooldown = 0;
     this.heldMesh = null;
+    this.matchedTargetToy = null;
 
     this.mergeCount = 0;
     this.bestCombo = 1;
     this.comboCount = 0;
     this.comboTimer = 0;
-    this.shakeCharge = 50; // Starts 50% charged -> first merge fills it fast!
+    this.feverTimer = 0;
+    this.shakeCharge = 55;
     this.shakeAnim = 0;
     this.dangerTimer = 0;
     this.santaSynthesized = false;
     this.santaVictoryTriggered = false;
     this.santaCelebrateTime = 0;
     this.hitStopTimer = 0;
+    this.spotlightTimer = 0;
 
     // Scene Groups
     this.parlorGroup = new THREE.Group();
@@ -180,6 +186,10 @@ export class SnowglobeWorld {
     this.hearthLight = new THREE.PointLight('#ff9238', 3.4, 18, 1.5);
     this.hearthLight.position.set(0, 1.4, -2.5);
     this.scene.add(this.hearthLight);
+
+    // Dynamic Rudolph Ruby Nose Light (lights nearby toys warm red whenever Rudolph is on board!)
+    this.rudolphLight = new THREE.PointLight('#ff2638', 0, 4.2, 1.8);
+    this.globeGroup.add(this.rudolphLight);
   }
 
   _buildCozyParlorBackdrop() {
@@ -210,23 +220,45 @@ export class SnowglobeWorld {
     chimneyBack.position.set(0, 4.2, -4.4);
     this.parlorGroup.add(chimneyBack);
 
-    // Dark recessed firebox opening + glowing animated hearth flames raised so cozy firelight shines right through crystal globe!
-    const firebox = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 5.4), fireboxDark);
+    // Warm ember-cast glowing firebox backdrop (replaces flat black void with cozy gradient glow!)
+    const fireboxMat = new THREE.ShaderMaterial({
+      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `
+        varying vec2 vUv;
+        void main() {
+          float g = smoothstep(0.95, 0.05, length((vUv - vec2(0.5, 0.22)) * vec2(1.25, 1.05)));
+          vec3 col = mix(vec3(0.09, 0.035, 0.025), vec3(0.46, 0.14, 0.04), pow(g, 1.7));
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    const firebox = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 5.4), fireboxMat);
     firebox.position.set(0, 2.05, -3.75);
     this.parlorGroup.add(firebox);
 
-    // Warm carved sandstone/brass hearth archway surround framing the firebox
-    const archTrimMat = new THREE.MeshStandardMaterial({ color: '#4d2b1d', roughness: 0.62, metalness: 0.15 });
-    const archLeft = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.6, 0.45), archTrimMat);
-    archLeft.position.set(-2.75, 2.05, -3.62);
+    // Antique wrought-iron fireplace grate bars in front of logs
+    const ironMat = new THREE.MeshStandardMaterial({ color: '#1d191a', roughness: 0.55, metalness: 0.78 });
+    for (let i = -3; i <= 3; i++) {
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.95, 6), ironMat);
+      bar.position.set(i * 0.48, 0.45, -3.18);
+      this.parlorGroup.add(bar);
+    }
+    const grateRail = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.08, 0.08), ironMat);
+    grateRail.position.set(0, 0.72, -3.18);
+    this.parlorGroup.add(grateRail);
+
+    // Warm carved sandstone/mahogany hearth archway surround framing the firebox
+    const archTrimMat = new THREE.MeshStandardMaterial({ color: '#583020', roughness: 0.58, metalness: 0.16 });
+    const archLeft = new THREE.Mesh(new THREE.BoxGeometry(0.48, 5.6, 0.48), archTrimMat);
+    archLeft.position.set(-2.76, 2.05, -3.62);
     this.parlorGroup.add(archLeft);
     const archRight = archLeft.clone();
-    archRight.position.x = 2.75;
+    archRight.position.x = 2.76;
     this.parlorGroup.add(archRight);
 
     // Glowing charred fireplace logs
     const logMat = new THREE.MeshStandardMaterial({ color: '#24120c', roughness: 0.92 });
-    const emberMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff6e1f').multiplyScalar(1.85) });
+    const emberMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff6e1f').multiplyScalar(1.9) });
     [-0.85, 0, 0.85].forEach((lx, i) => {
       const log = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 2.4, 10), logMat);
       log.position.set(lx, 0.25 + (i === 1 ? 0.16 : 0), -3.45);
@@ -246,28 +278,72 @@ export class SnowglobeWorld {
       this.parlorGroup.add(flame);
     });
 
-    // Carved Mahogany Fireplace Mantel Shelf + Lush Pine & Fairy-Light Garland draped across the top!
+    // Floating warm golden fire embers rising lazily inside the hearth!
+    for (let i = 0; i < 18; i++) {
+      const sp = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: t.softCircle,
+          color: i % 2 === 0 ? '#ffcf66' : '#ff7b29',
+          transparent: true,
+          opacity: 0.85,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      const ex = (Math.random() - 0.5) * 3.4;
+      const ey = 0.6 + Math.random() * 4.0;
+      sp.position.set(ex, ey, -3.15);
+      sp.scale.setScalar(0.11 + Math.random() * 0.09);
+      this.parlorGroup.add(sp);
+      this.hearthEmbers.push({ sprite: sp, baseX: ex, y: ey, vy: 0.55 + Math.random() * 0.65, phase: Math.random() * 6.28 });
+    }
+
+    // Carved Mahogany Fireplace Mantel Shelf + Sculpted Lush Evergreen Garland, Satin Bows & Glowing Pillar Candles!
     const mantel = new THREE.Mesh(new THREE.BoxGeometry(9.8, 0.58, 1.8), mahoganyMat);
     mantel.position.set(0, 5.10, -3.55);
     this.parlorGroup.add(mantel);
 
-    const garlandPineMat = new THREE.MeshStandardMaterial({ color: '#144b2c', roughness: 0.82 });
-    const garlandRedMat = new THREE.MeshStandardMaterial({ color: '#d41b2e', roughness: 0.28, metalness: 0.2 });
-    const garlandGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffe17c').multiplyScalar(1.85) });
-    for (let i = 0; i < 15; i++) {
-      const u = i / 14;
-      const gx = -3.8 + u * 7.6;
-      const sag = Math.sin(u * Math.PI) * 0.45;
-      const tuft = new THREE.Mesh(new THREE.DodecahedronGeometry(0.36, 0), garlandPineMat);
-      tuft.position.set(gx, 5.38 - sag * 0.55, -2.72);
-      tuft.rotation.set(i * 0.5, i * 0.7, 0);
-      this.parlorGroup.add(tuft);
-      if (i % 2 === 0) {
-        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), i % 4 === 0 ? garlandGlowMat : garlandRedMat);
-        bulb.position.set(gx, 5.22 - sag * 0.55, -2.42);
+    const garlandPineA = new THREE.MeshStandardMaterial({ color: '#114427', roughness: 0.78 });
+    const garlandPineB = new THREE.MeshStandardMaterial({ color: '#1d6239', roughness: 0.74 });
+    const garlandRedMat = new THREE.MeshPhysicalMaterial({ color: '#d41b2e', roughness: 0.22, clearcoat: 0.7 });
+    const garlandGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffe486').multiplyScalar(1.9) });
+    for (let i = 0; i < 24; i++) {
+      const u = i / 23;
+      const gx = -3.9 + u * 7.8;
+      const sag = Math.sin(u * Math.PI) * 0.42;
+      const baseY = 5.36 - sag * 0.52;
+      // Layered tapered evergreen needle frond cones (smooth lush wreath, zero low-poly rocks!)
+      for (let f = -1; f <= 1; f += 2) {
+        const frond = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.54, 7), f === -1 ? garlandPineA : garlandPineB);
+        frond.position.set(gx + f * 0.08, baseY + f * 0.06, -2.68);
+        frond.rotation.z = f * 0.72 + (u - 0.5) * 0.35;
+        frond.rotation.x = 0.25;
+        this.parlorGroup.add(frond);
+      }
+      if (i % 3 === 1) {
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), i % 6 === 1 ? garlandGlowMat : garlandRedMat);
+        bulb.position.set(gx, baseY - 0.14, -2.42);
         this.parlorGroup.add(bulb);
       }
     }
+    // Satin Crimson Velvet Bows tucked onto left & right garland corners + Warm Ivory Beeswax Pillar Candles!
+    const waxMat = new THREE.MeshStandardMaterial({ color: '#fff3dc', roughness: 0.46 });
+    const flameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffda68').multiplyScalar(2.0) });
+    [-3.15, 3.15].forEach((cx, side) => {
+      const bow = this.factory._createBow(garlandRedMat, 1.35);
+      bow.position.set(cx * 0.84, 5.26, -2.35);
+      this.parlorGroup.add(bow);
+
+      const candle = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.92, 16), waxMat);
+      candle.position.set(cx, 5.84, -2.88);
+      this.parlorGroup.add(candle);
+
+      const fl = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 10), flameMat);
+      fl.scale.set(0.68, 1.45, 0.68);
+      fl.position.set(cx, 6.46, -2.88);
+      this.parlorGroup.add(fl);
+      this.candleFlames.push({ mesh: fl, phase: side * 2.1, baseY: 6.46 });
+    });
 
     // Lush Frosted Christmas Tree Boughs & Warm Bokeh Lights framing the Left & Right Sides!
     const pineMat = new THREE.MeshStandardMaterial({ color: '#0f3822', roughness: 0.85 });
@@ -440,17 +516,42 @@ export class SnowglobeWorld {
       this.collarBulbs.push({ mesh: bulb, mat: bMat, idx: i });
     }
 
-    // 6. Ornate Brass Overhead Arch Rail carrying the Drop Claw!
+    // 6. Ornate Brass Overhead Arch Rail carrying the Drop Claw + Victorian Golden Star Finial!
     const archGeo = new THREE.TorusGeometry(HALF_W + 0.18, 0.065, 10, 40, Math.PI);
     const arch = new THREE.Mesh(archGeo, brassMat);
     arch.position.set(0, DANGER_Y + 0.12, 0);
     arch.scale.set(1.0, 0.58, 1.0);
     this.globeGroup.add(arch);
 
-    // Grand Celebration Orbiting Golden Sleigh Spark Ring (visible when SANTA KING is born!)
+    const finialBase = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 10), brassMat);
+    finialBase.position.set(0, DANGER_Y + 0.12 + (HALF_W + 0.18) * 0.58, 0);
+    this.globeGroup.add(finialBase);
+    const finialStar = new THREE.Mesh(new THREE.OctahedronGeometry(0.20, 0), this.factory.mats.wildStar);
+    finialStar.position.set(0, finialBase.position.y + 0.22, 0);
+    this.globeGroup.add(finialStar);
+    this.finialStar = finialStar;
+
+    // 7. Magnetic Real-Time Target Match Halo Ring inside the snowglobe!
+    this.matchRingMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#6effb8').multiplyScalar(1.7),
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.matchRingMesh = new THREE.Mesh(new THREE.RingGeometry(0.96, 1.14, 36), this.matchRingMat);
+    this.matchRingMesh.visible = false;
+    this.matchRingMesh.renderOrder = 11;
+    this.globeGroup.add(this.matchRingMesh);
+
+    // 8. Grand Celebration Orbiting 3D Flying Santa Sleigh + Golden Spark Ring!
     this.santaOrbitGroup = new THREE.Group();
     this.santaOrbitGroup.position.set(0, 3.3, 0);
     this.santaOrbitGroup.visible = false;
+    const miniSleigh = this.factory.createMiniSleigh();
+    miniSleigh.position.set(3.25, 0.45, 0);
+    miniSleigh.rotation.y = Math.PI / 2;
+    this.santaOrbitGroup.add(miniSleigh);
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2;
       const star = new THREE.Sprite(
@@ -462,7 +563,7 @@ export class SnowglobeWorld {
           depthWrite: false,
         })
       );
-      star.position.set(Math.cos(a) * 3.1, Math.sin(a * 2) * 0.85, Math.sin(a) * 1.9);
+      star.position.set(Math.cos(a) * 3.15, Math.sin(a * 2) * 0.85, Math.sin(a) * 1.95);
       star.scale.set(0.55, 0.55, 1);
       this.santaOrbitGroup.add(star);
     }
@@ -550,6 +651,19 @@ export class SnowglobeWorld {
         this.trophyGroup.add(chev);
       }
     }
+
+    // 3D Golden Discovery Spotlight Beam shining down onto any newly unlocked Trophy Shelf plinth!
+    this.spotlightMat = new THREE.MeshBasicMaterial({
+      color: '#ffe684',
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.shelfSpotlight = new THREE.Mesh(new THREE.ConeGeometry(0.46, 1.9, 18, 1, true), this.spotlightMat);
+    this.shelfSpotlight.position.set(0, -0.78, 2.04);
+    this.trophyGroup.add(this.shelfSpotlight);
   }
 
   _buildSwirlingSnowMotes() {
@@ -612,6 +726,9 @@ export class SnowglobeWorld {
 
     if (!silent) {
       this._spawnStarBurst(new THREE.Vector3(pos.x, pos.y + 0.35, pos.z + 0.2), 18, '#ffe684');
+      // Shine Golden 3D Spotlight Cone onto the newly unlocked Trophy Shelf figurine!
+      this.shelfSpotlight.position.set(pos.x, pos.y + 0.92, pos.z);
+      this.spotlightTimer = 2.0;
       // Launch a shimmering Golden Celebration Comet flying FROM the merged toy straight onto its Trophy Shelf plinth!
       if (sourcePos) {
         const comet = new THREE.Sprite(
@@ -662,13 +779,20 @@ export class SnowglobeWorld {
   }
 
   resetRun() {
-    // Clear existing toys, particles & magic celebration arcs
+    // Clear existing toys, particles, 3D confetti & magic celebration arcs
     this.toys.forEach((b) => this.toysGroup.remove(b.mesh));
     this.toys = [];
     this.particles.forEach((p) => this.globeGroup.remove(p.sprite));
     this.particles = [];
+    this.confetti3D.forEach((c) => this.globeGroup.remove(c.mesh));
+    this.confetti3D = [];
     this.magicArcs.forEach((a) => this.scene.remove(a.sprite));
     this.magicArcs = [];
+    this.feverTimer = 0;
+    this.spotlightTimer = 0;
+    this.spotlightMat.opacity = 0;
+    this.rudolphLight.intensity = 0;
+    this.matchRingMesh.visible = false;
 
     // Clear trophy gallery shelf
     this.discovered.clear();
@@ -759,7 +883,7 @@ export class SnowglobeWorld {
     const r = dropTier === -1 ? WILD_STAR_RADIUS : TOY_TIERS[dropTier].r;
     this._spawnToyBody(dropTier, this.aimX, DROP_Y - r * 0.45, 0, -1.6, false);
     this.dropCount++;
-    this.dropCooldown = 0.34;
+    this.dropCooldown = this.feverTimer > 0 ? 0.18 : 0.32;
     this.comboCount = 0;
     this.comboTimer = 0;
 
@@ -810,6 +934,50 @@ export class SnowglobeWorld {
 
     if (this.cb.onShake) this.cb.onShake();
     return true;
+  }
+
+  // Interactive Trophy Shelf Tap! Returns unlocked tier index (0..7) if user tapped a figurine, else -1!
+  tapShelfAt(worldX, worldY) {
+    if (worldY > -1.05) return -1;
+    let bestTier = -1;
+    let bestDist = 0.42;
+    for (let i = 0; i < this.plinthPositions.length; i++) {
+      if (!this.trophyMeshes[i]) continue;
+      const d = Math.abs(worldX - this.plinthPositions[i].x);
+      if (d < bestDist) {
+        bestDist = d;
+        bestTier = i;
+      }
+    }
+    if (bestTier !== -1) {
+      const m = this.trophyMeshes[bestTier];
+      m.userData.flipT = 1.0; // Triggers hilarious 360° celebratory backflip!
+      const pos = this.plinthPositions[bestTier];
+      this._spawnStarBurst(new THREE.Vector3(pos.x, pos.y + 0.36, pos.z + 0.2), 14, TOY_TIERS[bestTier].color);
+      this.shelfSpotlight.position.set(pos.x, pos.y + 0.92, pos.z);
+      this.spotlightTimer = 1.1;
+    }
+    return bestTier;
+  }
+
+  _spawn3DConfetti(origin, count) {
+    const mats = [this.factory.mats.wildStar, this.factory.mats.crimsonVinyl, this.factory.mats.emeraldVinyl, this.factory.mats.brass];
+    const starGeo = new THREE.OctahedronGeometry(0.11, 0);
+    const curlGeo = new THREE.BoxGeometry(0.16, 0.06, 0.03);
+    for (let i = 0; i < count; i++) {
+      const mesh = new THREE.Mesh(i % 2 === 0 ? starGeo : curlGeo, mats[i % mats.length]);
+      mesh.position.copy(origin);
+      this.globeGroup.add(mesh);
+      const a = Math.random() * Math.PI * 2;
+      const spd = 2.2 + Math.random() * 4.4;
+      this.confetti3D.push({
+        mesh,
+        vel: new THREE.Vector3(Math.cos(a) * spd, 2.8 + Math.random() * 4.2, (Math.random() - 0.5) * 2.2),
+        spin: new THREE.Vector3((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14),
+        t: 0,
+        ttl: 0.85 + Math.random() * 0.45,
+      });
+    }
   }
 
   _spawnStarBurst(origin, count, colorHex) {
@@ -879,13 +1047,19 @@ export class SnowglobeWorld {
     this.comboTimer = 1.15;
     if (this.comboCount > this.bestCombo) this.bestCombo = this.comboCount;
 
-    // Bonus: 3x+ chain loads a FREE Magic Wild Star into next slot!
-    if (this.comboCount >= 3 && this.nextTier !== -1) {
-      this.nextTier = -1;
-      if (this.cb.onQueueUpdate) this.cb.onQueueUpdate(this.currentTier, this.nextTier);
+    // Bonus: 3x+ chain triggers CHRISTMAS MAGIC FEVER (8s!) + loads a FREE Magic Wild Star!
+    let feverTriggered = false;
+    if (this.comboCount >= 3) {
+      if (this.feverTimer <= 0.5) feverTriggered = true;
+      this.feverTimer = 8.0;
+      if (this.nextTier !== -1) {
+        this.nextTier = -1;
+        if (this.cb.onQueueUpdate) this.cb.onQueueUpdate(this.currentTier, this.nextTier);
+      }
     }
 
-    this.shakeCharge = Math.min(100, this.shakeCharge + (isWild ? 22 : 34));
+    const chargeGain = this.feverTimer > 0 ? 50 : (isWild ? 24 : 34);
+    this.shakeCharge = Math.min(100, this.shakeCharge + chargeGain);
     const isNew = this._unlockDiscovery(targetTier, false, new THREE.Vector3(clampedX, clampedY, 0.5));
 
     // Crisp hit-stop freeze for juicy new discoveries & big Santa / Rudolph merges!
@@ -895,6 +1069,9 @@ export class SnowglobeWorld {
 
     const burstCol = targetTier === 7 ? '#ffec7c' : (isWild ? '#fff2a6' : TOY_TIERS[targetTier].color);
     this._spawnStarBurst(new THREE.Vector3(clampedX, clampedY, 0.35), targetTier >= 6 ? 34 : 18, burstCol);
+    if (targetTier >= 2 || isWild) {
+      this._spawn3DConfetti(new THREE.Vector3(clampedX, clampedY, 0.45), targetTier === 7 ? 28 : (targetTier >= 4 ? 14 : 8));
+    }
 
     if (targetTier === 7 && !this.santaSynthesized) {
       this.santaSynthesized = true;
@@ -911,6 +1088,7 @@ export class SnowglobeWorld {
         combo: this.comboCount,
         isNew,
         isWild,
+        feverTriggered,
         shakeCharge: this.shakeCharge,
         santaBorn: targetTier === 7,
       });
@@ -928,12 +1106,32 @@ export class SnowglobeWorld {
   update(dt, playing = true) {
     this.time += dt;
 
-    // 1. Animate warm fireplace flames, flickering hearth light & parlor bokeh!
+    // 1. Animate warm fireplace flames, rising hearth embers, mantel candles, finial star & parlor bokeh!
     for (const fm of this.fireMats) fm.uniforms.uTime.value = this.time;
     this.hearthLight.intensity = 3.2 + Math.sin(this.time * 7.8) * 0.42 + Math.sin(this.time * 13.4) * 0.22;
+    if (this.finialStar) this.finialStar.rotation.y += dt * 1.4;
+    for (const em of this.hearthEmbers) {
+      em.y += dt * em.vy;
+      if (em.y > 4.65) em.y = 0.55;
+      em.sprite.position.set(em.baseX + Math.sin(this.time * 2.2 + em.phase) * 0.26, em.y, -3.15);
+      em.sprite.material.opacity = Math.sin(((em.y - 0.55) / 4.1) * Math.PI) * 0.82;
+    }
+    for (const cf of this.candleFlames) {
+      const f = 0.92 + Math.sin(this.time * 11.5 + cf.phase) * 0.14;
+      cf.mesh.scale.set(0.68 * f, 1.45 * f, 0.68 * f);
+      cf.mesh.position.y = cf.baseY + (f - 1) * 0.08;
+    }
     for (const bo of this.bokehOrbs) {
       const tw = 0.85 + Math.sin(this.time * 2.4 + bo.phase) * 0.22;
       bo.sprite.scale.set(bo.baseScale * tw, bo.baseScale * tw, 1);
+    }
+
+    if (this.feverTimer > 0) this.feverTimer = Math.max(0, this.feverTimer - dt);
+    if (this.spotlightTimer > 0) {
+      this.spotlightTimer = Math.max(0, this.spotlightTimer - dt);
+      this.spotlightMat.opacity = Math.min(0.32, this.spotlightTimer * 0.24);
+    } else {
+      this.spotlightMat.opacity = 0;
     }
 
     // 2. Animate Snowglobe physical SHAKE oscillation & swirling snow motes!
@@ -965,7 +1163,7 @@ export class SnowglobeWorld {
     }
     this.snowMotes.geometry.attributes.position.needsUpdate = true;
 
-    // 3. Animate held preview toy & brass drop claw!
+    // 3. Animate held preview toy, brass drop claw & Magnetic Real-Time Target Match Highlight!
     this.clawGroup.visible = playing && !this.santaSynthesized && this.dropCooldown <= 0.08;
     if (this.heldMesh) {
       this.heldMesh.rotation.y = Math.sin(this.time * 2.2) * 0.22;
@@ -974,7 +1172,47 @@ export class SnowglobeWorld {
       }
     }
 
-    // 4. Animate Trophy Gallery Shelf figurines bouncing joyfully!
+    // Ray-check straight down from aimX to find the exact first toy this drop will collide with!
+    this.matchedTargetToy = null;
+    if (this.clawGroup.visible) {
+      const dropR = this.currentTier === -1 ? WILD_STAR_RADIUS : TOY_TIERS[this.currentTier].r;
+      let highestHitY = -99;
+      let hitToy = null;
+      for (const b of this.toys) {
+        if (b.merging) continue;
+        const dx = Math.abs(this.aimX - b.x);
+        const sumR = dropR + b.r;
+        if (dx < sumR) {
+          const hitY = b.y + Math.sqrt(sumR * sumR - dx * dx);
+          if (hitY > highestHitY) {
+            highestHitY = hitY;
+            hitToy = b;
+          }
+        }
+      }
+      if (hitToy && ((this.currentTier === -1 && hitToy.tier < 7) || (hitToy.tier === this.currentTier && hitToy.tier < 7))) {
+        this.matchedTargetToy = hitToy;
+      }
+    }
+    if (this.matchedTargetToy) {
+      const pulse = 1.04 + Math.sin(this.time * 12) * 0.08;
+      this.matchRingMesh.visible = true;
+      this.matchRingMesh.position.set(this.matchedTargetToy.x, this.matchedTargetToy.y, 0.32);
+      this.matchRingMesh.scale.setScalar(this.matchedTargetToy.r * pulse);
+      this.matchRingMat.color.set(this.currentTier === -1 ? '#fff078' : '#72ffc2');
+      if (this.guideDotMat) {
+        this.guideDotMat.color.set(this.currentTier === -1 ? '#fff482' : '#72ffc2');
+        this.guideDotMat.opacity = 0.96;
+      }
+    } else {
+      this.matchRingMesh.visible = false;
+      if (this.guideDotMat) {
+        this.guideDotMat.color.set(this.currentTier === -1 ? '#fff488' : '#ffeaa2');
+        this.guideDotMat.opacity = this.currentTier === -1 ? 0.92 : 0.68;
+      }
+    }
+
+    // 4. Animate Trophy Gallery Shelf figurines bouncing joyfully (+ Interactive 360° Tap Backflip!)
     for (let i = 0; i < this.trophyMeshes.length; i++) {
       const m = this.trophyMeshes[i];
       if (!m) continue;
@@ -985,17 +1223,26 @@ export class SnowglobeWorld {
       } else {
         m.scale.setScalar(m.userData.targetScale);
       }
-      const danceSpeed = this.santaSynthesized ? 8.5 : 2.6;
-      const danceAmp = this.santaSynthesized ? 0.11 : 0.03;
-      m.position.y = m.userData.baseY + Math.abs(Math.sin(this.time * danceSpeed + i * 0.9)) * danceAmp;
+      let extraY = 0;
+      let flipRotX = 0;
+      if (m.userData.flipT > 0) {
+        m.userData.flipT = Math.max(0, m.userData.flipT - dt * 2.2);
+        const u = 1 - m.userData.flipT;
+        extraY = Math.sin(u * Math.PI) * 0.58;
+        flipRotX = -u * Math.PI * 2;
+      }
+      const danceSpeed = this.santaSynthesized ? 8.5 : (this.feverTimer > 0 ? 5.6 : 2.6);
+      const danceAmp = this.santaSynthesized ? 0.11 : (this.feverTimer > 0 ? 0.065 : 0.03);
+      m.position.y = m.userData.baseY + Math.abs(Math.sin(this.time * danceSpeed + i * 0.9)) * danceAmp + extraY;
+      m.rotation.x = flipRotX;
       m.rotation.y = Math.sin(this.time * 1.8 + i) * 0.35;
     }
 
-    // 5. Santa King Celebration Orbit
+    // 5. Santa King Celebration Orbit (3D Flying Sleigh + Spark Ring!)
     if (this.santaSynthesized) {
       this.santaCelebrateTime += dt;
-      this.santaOrbitGroup.rotation.y += dt * 2.2;
-      if (this.santaCelebrateTime > 1.85 && !this.santaVictoryTriggered) {
+      this.santaOrbitGroup.rotation.y += dt * 2.3;
+      if (this.santaCelebrateTime > 2.35 && !this.santaVictoryTriggered) {
         this.santaVictoryTriggered = true;
         if (this.cb.onSantaVictoryReady) this.cb.onSantaVictoryReady();
       }
@@ -1017,6 +1264,22 @@ export class SnowglobeWorld {
       const sc = 0.72 * (1 - a.t * 0.45);
       a.sprite.scale.set(sc, sc, 1);
       a.sprite.material.opacity = 1 - a.t * 0.35;
+    }
+
+    for (let i = this.confetti3D.length - 1; i >= 0; i--) {
+      const c = this.confetti3D[i];
+      c.t += dt;
+      if (c.t >= c.ttl) {
+        this.globeGroup.remove(c.mesh);
+        this.confetti3D.splice(i, 1);
+        continue;
+      }
+      c.vel.y -= 9.5 * dt;
+      c.mesh.position.addScaledVector(c.vel, dt);
+      c.mesh.rotation.x += c.spin.x * dt;
+      c.mesh.rotation.y += c.spin.y * dt;
+      c.mesh.rotation.z += c.spin.z * dt;
+      c.mesh.scale.setScalar(Math.max(0.01, 1 - c.t / c.ttl));
     }
 
     for (let i = this.particles.length - 1; i >= 0; i--) {
@@ -1156,32 +1419,55 @@ export class SnowglobeWorld {
       }
     }
 
-    // 8. Sync 3D Toy Meshes + Expressive Squash-Stretch + Glowing Rudolph Nose & Overflow Check!
+    // 8. Sync 3D Toy Meshes + Blinking Eyes + Excited Match Wiggle + Rudolph Real PointLight & Overflow Check!
     let highestSettledTop = 0;
+    let foundRudolph = null;
     for (const b of this.toys) {
       b.squash = THREE.MathUtils.lerp(b.squash, 1.0, Math.min(1, dt * 11));
       const invSq = 1 / Math.sqrt(b.squash);
+      const isMatched = b === this.matchedTargetToy;
+      const matchPulse = isMatched ? (1 + Math.sin(this.time * 16) * 0.045) : 1;
       b.mesh.position.set(b.x, b.y, 0);
-      b.mesh.scale.set(b.squash, invSq, b.squash);
-      // Softly bias big hero faces upright when slow so Pop-Mart faces always charm the player!
-      if (Math.hypot(b.vx, b.vy) < 0.8 && b.tier >= 3) {
+      b.mesh.scale.set(b.squash * matchPulse, invSq * matchPulse, b.squash * matchPulse);
+      // Weeble-wobble weighted bottom so big hero characters (Snowman/Rudolph/SANTA KING) always right themselves proudly upright!
+      if (b.tier === 7) {
+        b.rotZ = THREE.MathUtils.lerp(b.rotZ, Math.sin(this.time * 3.2) * 0.08, Math.min(1, dt * 8.5));
+        b.angVel *= 0.72;
+      } else if (b.tier >= 5) {
+        b.rotZ = THREE.MathUtils.clamp(b.rotZ, -0.62, 0.62);
+        b.rotZ = THREE.MathUtils.lerp(b.rotZ, Math.sin(this.time * 2.2 + b.id) * 0.08, Math.min(1, dt * 3.8));
+      } else if (Math.hypot(b.vx, b.vy) < 0.8 && b.tier >= 3) {
         b.rotZ = THREE.MathUtils.lerp(b.rotZ, Math.sin(this.time * 2.2 + b.id) * 0.08, Math.min(1, dt * 3.0));
       }
-      b.mesh.rotation.z = b.rotZ;
+      b.mesh.rotation.z = b.rotZ + (isMatched ? Math.sin(this.time * 22) * 0.09 : 0);
       b.mesh.rotation.y = Math.sin(this.time * 1.9 + b.id) * 0.14;
+
+      // Living cute blinking animation on Pop-Mart eyes!
+      if (b.mesh.userData.eyeGroup) {
+        const blinkCycle = (this.time + b.id * 1.37) % 4.2;
+        const blinkY = blinkCycle > 4.06 ? 0.12 : 1.0;
+        b.mesh.userData.eyeGroup.scale.y = blinkY;
+      }
 
       if (b.mesh.userData.spinPart) b.mesh.userData.spinPart.rotation.y += dt * 4.2;
       if (b.mesh.userData.crownStar) b.mesh.userData.crownStar.rotation.y += dt * 2.8;
       if (b.mesh.userData.glowNose) {
         b.mesh.userData.glowNose.material.emissiveIntensity = 1.45 + Math.sin(this.time * 6.5) * 0.55;
+        foundRudolph = b;
       }
 
       if (b.age > 1.15 && b.y + b.r > highestSettledTop) {
         highestSettledTop = b.y + b.r;
       }
     }
+    if (foundRudolph) {
+      this.rudolphLight.position.set(foundRudolph.x, foundRudolph.y, 1.35);
+      this.rudolphLight.intensity = 1.85 + Math.sin(this.time * 6.5) * 0.55;
+    } else {
+      this.rudolphLight.intensity = 0;
+    }
 
-    // Rim warning bulbs glow crimson if settled stack approaches top collar!
+    // Rim warning bulbs glow crimson when high, or dazzling aurora rainbow during CHRISTMAS MAGIC FEVER!
     const inDanger = playing && !this.santaSynthesized && highestSettledTop > DANGER_Y;
     if (inDanger) {
       this.dangerTimer += dt;
@@ -1196,6 +1482,9 @@ export class SnowglobeWorld {
     for (const cb of this.collarBulbs) {
       if (pulseRed) {
         cb.mat.color.setRGB(2.2, 0.25, 0.22);
+      } else if (this.feverTimer > 0 || this.santaSynthesized) {
+        const hue = (this.time * 0.9 + cb.idx / 14) % 1;
+        cb.mat.color.setHSL(hue, 0.92, 0.64).multiplyScalar(1.9);
       } else {
         const tw = 1.35 + Math.sin(this.time * 3.2 + cb.idx * 0.7) * 0.35;
         cb.mat.color.setRGB(1.0 * tw, 0.86 * tw, 0.45 * tw);
