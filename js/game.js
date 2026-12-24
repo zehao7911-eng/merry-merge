@@ -19,6 +19,7 @@ const nextPill = document.getElementById('next-pill');
 const nextDot = document.getElementById('next-dot');
 const nextName = document.getElementById('next-name');
 const hudShelf = document.getElementById('hud-shelf');
+const hudFever = document.getElementById('hud-fever');
 const hudTimer = document.getElementById('hud-timer');
 const timerVal = document.getElementById('timer-val');
 const timerBar = document.getElementById('timer-bar');
@@ -80,8 +81,8 @@ function project3D(x, y, z = 0.2) {
   };
 }
 
-function spawnPopup(worldX, worldY, text, color = '#ffe896', big = false) {
-  const pt = project3D(worldX, worldY, 0.4);
+function spawnPopup(worldX, worldY, text, color = '#ffe896', big = false, worldZ = 0.4) {
+  const pt = project3D(worldX, worldY, worldZ);
   rings.push({ x: pt.x, y: pt.y, r: big ? 14 : 8, maxR: big ? 84 : 46, life: 1, color });
   if (!text) return;
 
@@ -149,6 +150,9 @@ const world = new SnowglobeWorld(scene, textures, {
 
     if (info.santaBorn) {
       showBanner('★ HO HO HO! SANTA KING BORN! ★', true);
+    } else if (info.feverTriggered) {
+      audio.playFeverStart();
+      showBanner('✨ CHRISTMAS FEVER! FAST DROPS & 2x SHAKE! ✨', true);
     } else if (info.isNew) {
       showBanner(`★ NEW SHELF TOY: ${tDef.name.toUpperCase()}! ★`);
     } else if (info.combo >= 3) {
@@ -231,6 +235,11 @@ function updateHud() {
 
   hudShelf.textContent = `🎁 ${world.discovered.size}/${TOY_TIERS.length} SHELF TOYS`;
 
+  const inFever = world.feverTimer > 0 && state.phase === 'playing';
+  hudFever.classList.toggle('hidden', !inFever);
+  if (inFever) hudFever.textContent = `✨ FEVER ${Math.ceil(world.feverTimer)}s`;
+  stageEl.classList.toggle('fever-on', inFever);
+
   const secs = Math.max(0, Math.ceil(state.timeLeft));
   timerVal.textContent = `${secs}s`;
   timerBar.style.width = `${Math.max(0, Math.min(100, (state.timeLeft / RUN_DURATION) * 100))}%`;
@@ -239,14 +248,17 @@ function updateHud() {
   // Shake snowglobe button state
   const pct = Math.round(world.shakeCharge);
   const ready = world.canShake();
-  shakeFill.style.width = `${pct}%`;
+  shakeFill.style.width = `${world.santaSynthesized ? 100 : pct}%`;
   btnShake.disabled = !ready;
-  btnShake.classList.toggle('ready', ready);
-  shakeLabel.textContent = ready ? 'SHAKE SNOWGLOBE!!' : `SHAKE GLOBE (${pct}%)`;
+  btnShake.classList.toggle('ready', ready || world.santaSynthesized);
+  shakeLabel.textContent = world.santaSynthesized
+    ? '★ SANTA KING CELEBRATION! ★'
+    : (ready ? 'SHAKE SNOWGLOBE!!' : `SHAKE GLOBE (${pct}%)`);
 }
 
 function beginActiveRun() {
   audio.ensureContext();
+  audio.startMusicBox();
   if (!state.hasStarted) {
     state.hasStarted = true;
     dropHint.classList.add('faded');
@@ -324,9 +336,13 @@ function finishRun(reason = 'time') {
   state.revealAngle = 0;
 }
 
-// ---- LASER-ACCURATE 1:1 POINTER SLIDE & RELEASE AIMING ----
+// ---- LASER-ACCURATE 1:1 POINTER SLIDE & RELEASE AIMING + INTERACTIVE SHELF TAP ----
 let dragging = false;
 let activePointerId = null;
+const raycaster = new THREE.Raycaster();
+const shelfPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -2.04);
+const shelfHit = new THREE.Vector3();
+const pointerNdc = new THREE.Vector2();
 
 function clientXToWorldX(clientX) {
   const rect = stageEl.getBoundingClientRect();
@@ -340,6 +356,26 @@ function clientXToWorldX(clientX) {
 canvas.addEventListener('pointerdown', (e) => {
   if (state.phase !== 'playing') return;
   audio.ensureContext();
+
+  // Check if player tapped one of the collected 3D figurines on the Velvet Trophy Shelf!
+  const rect = stageEl.getBoundingClientRect();
+  pointerNdc.set(
+    ((e.clientX - rect.left) / rect.width) * 2 - 1,
+    -(((e.clientY - rect.top) / rect.height) * 2 - 1)
+  );
+  raycaster.setFromCamera(pointerNdc, camera);
+  if (raycaster.ray.intersectPlane(shelfPlane, shelfHit)) {
+    const tappedTier = world.tapShelfAt(shelfHit.x, shelfHit.y);
+    if (tappedTier >= 0) {
+      audio.startMusicBox();
+      audio.playCharacterVoice(tappedTier);
+      const tDef = TOY_TIERS[tappedTier];
+      const pos = world.plinthPositions[tappedTier];
+      spawnPopup(pos.x, pos.y + 0.45, tDef.quip, tDef.color, false, pos.z);
+      return;
+    }
+  }
+
   dragging = true;
   activePointerId = e.pointerId;
   world.setAimX(clientXToWorldX(e.clientX));
